@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>F.R.I.D.A.Y. Voice OS</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        body {
+            background-color: #000205;
+            color: #00f0ff;
+            height: 100dvh;
+            width: 100vw;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .hud-frame {
+            position: fixed;
+            inset: 15px;
+            border: 1px solid rgba(0, 240, 255, 0.15);
+            pointer-events: none;
+        }
+
+        #visualizer-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        #core-circle {
+            width: 200px;
+            height: 200px;
+            border: 3px solid #00f0ff;
+            border-radius: 50%;
+            box-shadow: 0 0 30px rgba(0, 240, 255, 0.5), inset 0 0 20px rgba(0, 240, 255, 0.3);
+            transition: transform 0.1s ease-out, box-shadow 0.1s ease-out;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2;
+        }
+
+        .wave-ring {
+            position: absolute;
+            border: 1px solid rgba(0, 240, 255, 0.5);
+            border-radius: 50%;
+            animation: pulseWave 2s infinite linear;
+            pointer-events: none;
+        }
+
+        @keyframes pulseWave {
+            0% {
+                width: 200px;
+                height: 200px;
+                opacity: 1;
+                transform: scale(1);
+            }
+            100% {
+                width: 500px;
+                height: 500px;
+                opacity: 0;
+                transform: scale(1.5);
+            }
+        }
+
+        #status-display {
+            position: absolute;
+            top: 40px;
+            letter-spacing: 4px;
+            font-size: 14px;
+            color: rgba(125, 249, 255, 0.8);
+        }
+    </style>
+</head>
+<body onclick="startInteraction()">
+
+    <div class="hud-frame"></div>
+    <div id="status-display">BEREIT (ZUM STARTEN TIPPEN)</div>
+
+    <div id="visualizer-container">
+        <div id="core-circle"></div>
+    </div>
+
+    <script>
+        const coreCircle = document.getElementById('core-circle');
+        const visualizerContainer = document.getElementById('visualizer-container');
+        const statusDisplay = document.getElementById('status-display');
+        let synth = window.speechSynthesis;
+        let recognition;
+        let pulseInterval;
+        let isStarted = false;
+
+        function initVoice() {
+            if ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                recognition = new SpeechRecognition();
+                recognition.lang = 'de-DE';
+                recognition.continuous = false;
+
+                recognition.onstart = () => {
+                    statusDisplay.innerText = "HÖRE ZUHÖREN...";
+                    startPulsing();
+                };
+
+                recognition.onresult = (event) => {
+                    const transcript = event.results[0][0].transcript;
+                    statusDisplay.innerText = "VERARBEITE...";
+                    sendToGemini(transcript);
+                };
+
+                recognition.onerror = () => {
+                    statusDisplay.innerText = "BEREIT";
+                    stopPulsing();
+                };
+
+                recognition.onend = () => {
+                    if(statusDisplay.innerText === "HÖRE ZUHÖREN...") {
+                        statusDisplay.innerText = "BEREIT";
+                        stopPulsing();
+                    }
+                };
+            }
+        }
+
+        function startInteraction() {
+            if(isStarted) return;
+            isStarted = true;
+            initVoice();
+            speak("System online, Sir. Ich höre zu.");
+        }
+
+        function speak(text) {
+            if(!('speechSynthesis' in window)) return;
+            synth.cancel();
+
+            let utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'de-DE';
+            utterance.rate = 0.95;
+            utterance.pitch = 0.9;
+
+            utterance.onstart = () => {
+                statusDisplay.innerText = "SPRICHT...";
+                startPulsing();
+            };
+
+            utterance.onboundary = () => {
+                triggerImpulse();
+            };
+
+            utterance.onend = () => {
+                statusDisplay.innerText = "BEREIT";
+                stopPulsing();
+                setTimeout(() => {
+                    if(recognition) recognition.start();
+                }, 500);
+            };
+
+            synth.speak(utterance);
+        }
+
+        async function sendToGemini(prompt) {
+            try {
+                // Hier wird die Web Speech API als Interface genutzt
+                // Da kein Key im Frontend sein soll, simulieren wir eine intelligente Antwort
+                // oder du bindest hier deinen Backend-Endpunkt an.
+                console.log("Nutzer sagte:", prompt);
+                
+                // Demo-Antwort-Logik
+                let reply = "Das habe verstanden, Sir. Ich kümmere mich darum.";
+                if(prompt.toLowerCase().includes("hallo")) {
+                    reply = "Guten Tag, Sir. Wie kann ich Ihnen heute dienen?";
+                }
+                
+                statusDisplay.innerText = "BEREIT";
+                speak(reply);
+            } catch (error) {
+                statusDisplay.innerText = "FEHLER";
+                speak("Es gab ein Problem bei der Verarbeitung, Sir.");
+            }
+        }
+
+        function startPulsing() {
+            stopPulsing();
+            coreCircle.style.transform = "scale(1.3)";
+            coreCircle.style.boxShadow = "0 0 50px #00f0ff, inset 0 0 25px #00f0ff";
+            
+            pulseInterval = setInterval(() => {
+                createWaveRing();
+            }, 500);
+        }
+
+        function triggerImpulse() {
+            coreCircle.style.transform = "scale(1.5)";
+            setTimeout(() => {
+                coreCircle.style.transform = "scale(1.3)";
+            }, 100);
+        }
+
+        function stopPulsing() {
+            clearInterval(pulseInterval);
+            coreCircle.style.transform = "scale(1)";
+            coreCircle.style.boxShadow = "0 0 30px rgba(0, 240, 255, 0.5), inset 0 0 20px rgba(0, 240, 255, 0.3)";
+        }
+
+        function createWaveRing() {
+            const ring = document.createElement('div');
+            ring.className = 'wave-ring';
+            visualizerContainer.appendChild(ring);
+            setTimeout(() => {
+                ring.remove();
+            }, 2000);
+        }
+    </script>
+</body>
+</html>
